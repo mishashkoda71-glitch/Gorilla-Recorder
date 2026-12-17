@@ -107,8 +107,8 @@ class RecordingService : Service() {
 
         showFaceCamOverlay()
         val scale = minOf(1f, 1920f / maxOf(metrics.widthPixels, metrics.heightPixels).toFloat())
-        val width = ((metrics.widthPixels * scale).toInt() / 2) * 2
-        val height = ((metrics.heightPixels * scale).toInt() / 2) * 2
+        val width = ((metrics.widthPixels * scale).toInt() / 16) * 16
+        val height = ((metrics.heightPixels * scale).toInt() / 16) * 16
         val density = metrics.densityDpi
 
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -293,7 +293,9 @@ class RecordingService : Service() {
         cameraSurface = null
         if (overlayAdded) {
             runCatching {
-                (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(cameraOverlay)
+                cameraOverlay?.let {
+                    (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it)
+                }
             }
         }
         overlayAdded = false
