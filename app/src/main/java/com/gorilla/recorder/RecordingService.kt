@@ -27,6 +27,7 @@ class RecordingService : Service() {
     private var virtualDisplay: VirtualDisplay? = null
     private var outputFile: File? = null
     private var outputUri: android.net.Uri? = null
+    private var outputDescriptor: android.os.ParcelFileDescriptor? = null
     private var isPrepared = false
     private var projectionStopped = false
 
@@ -92,7 +93,7 @@ class RecordingService : Service() {
 
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val fileName = "Gorilla_$timestamp.mp4"
-        val outputDescriptor = if (Build.VERSION.SDK_INT >= 29) {
+        outputDescriptor = if (Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -119,7 +120,7 @@ class RecordingService : Service() {
         mediaRecorder.setVideoSource(MediaRecorder.VideoSource.SURFACE)
         mediaRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
         if (outputDescriptor != null) {
-            mediaRecorder.setOutputFile(outputDescriptor.fileDescriptor)
+            mediaRecorder.setOutputFile(outputDescriptor!!.fileDescriptor)
         } else {
             mediaRecorder.setOutputFile(outputFile!!.absolutePath)
         }
@@ -144,7 +145,6 @@ class RecordingService : Service() {
             null
         )
         mediaRecorder.start()
-        outputDescriptor?.close()
     }
 
     private fun stopCapture() {
@@ -160,7 +160,9 @@ class RecordingService : Service() {
             recorder?.reset()
             recorder?.release()
             recorder = null
-            if (outputUri != null && !projectionStopped) {
+            runCatching { outputDescriptor?.close() }
+            outputDescriptor = null
+            if (outputUri != null) {
                 val values = ContentValues().apply {
                     put(MediaStore.Video.Media.IS_PENDING, 0)
                 }
@@ -168,10 +170,12 @@ class RecordingService : Service() {
             }
             outputUri = null
             outputFile = null
-            if (!projectionStopped) {
-                projection?.stop()
-            }
+            val activeProjection = projection
             projection = null
+            if (!projectionStopped) {
+                projectionStopped = true
+                runCatching { activeProjection?.stop() }
+            }
         }
     }
 
