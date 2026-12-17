@@ -7,6 +7,7 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,6 +30,10 @@ private val Background = Color(0xFF0B0B10)
 private val Panel = Color(0xFF171720)
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        private const val STANDOFF_2_PACKAGE = "com.axlebolt.standoff2"
+    }
+
     private val projectionManager by lazy {
         getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
     }
@@ -52,6 +57,7 @@ class MainActivity : ComponentActivity() {
                 }
                 ContextCompat.startForegroundService(this, serviceIntent)
                 recordingState.value = true
+                launchStandoff2()
             }
         }
 
@@ -93,6 +99,22 @@ class MainActivity : ComponentActivity() {
             return
         }
         capturePermission.launch(projectionManager.createScreenCaptureIntent())
+    }
+
+    private fun launchStandoff2() {
+        val gameIntent = packageManager.getLaunchIntentForPackage(STANDOFF_2_PACKAGE)
+        if (gameIntent == null) {
+            Toast.makeText(
+                this,
+                "Standoff 2 не найден. Установи игру, чтобы запускать её автоматически.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        gameIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { startActivity(gameIntent) }.onFailure {
+            Toast.makeText(this, "Не удалось открыть Standoff 2", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun stopRecording() {
