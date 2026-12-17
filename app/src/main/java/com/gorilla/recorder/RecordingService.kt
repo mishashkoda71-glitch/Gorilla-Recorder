@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.ContentValues
 import android.content.Intent
+import android.graphics.Matrix
 import android.graphics.PixelFormat
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraDevice
@@ -237,7 +238,21 @@ class RecordingService : Service() {
             override fun onSurfaceTextureAvailable(surface: android.graphics.SurfaceTexture, width: Int, height: Int) {
                 openFrontCamera(surface, width, height)
             }
-            override fun onSurfaceTextureSizeChanged(surface: android.graphics.SurfaceTexture, width: Int, height: Int) = Unit
+            override fun onSurfaceTextureSizeChanged(surface: android.graphics.SurfaceTexture, width: Int, height: Int) {
+                val cameraManager = getSystemService(CAMERA_SERVICE) as CameraManager
+                val id = cameraManager.cameraIdList.firstOrNull { cameraId ->
+                    cameraManager.getCameraCharacteristics(cameraId)
+                        .get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) ==
+                        android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT
+                } ?: return
+                val map = cameraManager.getCameraCharacteristics(id).get(
+                    android.hardware.camera2.CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP
+                )
+                val size = map?.getOutputSizes(android.graphics.SurfaceTexture::class.java)
+                    ?.firstOrNull { it.width <= 1280 && it.height <= 720 }
+                    ?: return
+                applyCenterCropTransform(texture, width, height, size.width, size.height)
+            }
             override fun onSurfaceTextureDestroyed(surface: android.graphics.SurfaceTexture): Boolean = true
             override fun onSurfaceTextureUpdated(surface: android.graphics.SurfaceTexture) = Unit
         }
@@ -261,7 +276,10 @@ class RecordingService : Service() {
                 ?: configurationMap?.getOutputSizes(android.graphics.SurfaceTexture::class.java)?.firstOrNull()
                 ?: return
             surfaceTexture.setDefaultBufferSize(previewSize.width, previewSize.height)
-            cameraTexture?.scaleX = -1f
+            cameraTexture?.let {
+                it.scaleX = -1f
+                applyCenterCropTransform(it, width, height, previewSize.width, previewSize.height)
+            }
             val surface = android.view.Surface(surfaceTexture)
             cameraSurface = surface
             cameraManager.openCamera(cameraId, object : CameraDevice.StateCallback() {
@@ -293,6 +311,25 @@ class RecordingService : Service() {
         } catch (_: Exception) {
             closeFaceCamOverlay()
         }
+    }
+
+    // Center-crop the camera preview into the square FaceCam without distorting faces.
+    private fun applyCenterCropTransform(
+        view: TextureView,
+        viewWidth: Int,
+        viewHeight: Int,
+        bufferWidth: Int,
+        bufferHeight: Int
+    ) {
+        if (viewWidth <= 0 || viewHeight <= 0 || bufferWidth <= 0 || bufferHeight <= 0) return
+        val scale = maxOf(
+            viewWidth.toFloat() / bufferWidth.toFloat(),
+            viewHeight.toFloat() / bufferHeight.toFloat()
+        )
+        val transform = Matrix().apply {
+            setScale(scale, scale, viewWidth / 2f, viewHeight / 2f)
+        }
+        view.setTransform(transform)
     }
 
     private fun closeFaceCamOverlay() {
