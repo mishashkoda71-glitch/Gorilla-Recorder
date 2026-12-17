@@ -51,8 +51,18 @@ class MainActivity : ComponentActivity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 RecordingService.ACTION_RECORDING_STARTED -> recordingState.value = true
-                RecordingService.ACTION_RECORDING_STOPPED,
-                RecordingService.ACTION_RECORDING_ERROR -> recordingState.value = false
+                RecordingService.ACTION_RECORDING_STOPPED -> recordingState.value = false
+                RecordingService.ACTION_RECORDING_ERROR -> {
+                    recordingState.value = false
+                    Toast.makeText(this@MainActivity, "Не удалось начать запись экрана.", Toast.LENGTH_LONG).show()
+                }
+                RecordingService.ACTION_FACECAM_ERROR -> {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "FaceCam не запустилась. Запись экрана продолжится без неё.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
         }
     }
@@ -116,6 +126,7 @@ class MainActivity : ComponentActivity() {
             addAction(RecordingService.ACTION_RECORDING_STARTED)
             addAction(RecordingService.ACTION_RECORDING_STOPPED)
             addAction(RecordingService.ACTION_RECORDING_ERROR)
+            addAction(RecordingService.ACTION_FACECAM_ERROR)
         }
         ContextCompat.registerReceiver(
             this,
@@ -267,7 +278,7 @@ private fun RecorderScreen(isRecording: Boolean, onStart: () -> Unit, onStop: ()
                     fontWeight = FontWeight.Bold, color = Color.White)
             }
             Spacer(Modifier.height(8.dp))
-            Text("Для Standoff 2 поверни телефон горизонтально ДО старта. В окне захвата выбери «Весь экран».",
+            Text("После разрешения откроется Standoff 2. Выбери «Весь экран» в окне захвата.",
                 color = Color.Gray, fontSize = 10.sp)
         }
     }
