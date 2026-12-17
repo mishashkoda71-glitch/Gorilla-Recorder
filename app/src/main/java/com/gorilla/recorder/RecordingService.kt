@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Matrix
+import android.graphics.SurfaceTexture
 import android.graphics.PixelFormat
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
@@ -30,7 +31,6 @@ import android.util.Size
 import android.view.Display
 import android.view.Gravity
 import android.view.Surface
-import android.view.SurfaceTexture
 import android.view.TextureView
 import android.view.View
 import android.view.WindowManager
