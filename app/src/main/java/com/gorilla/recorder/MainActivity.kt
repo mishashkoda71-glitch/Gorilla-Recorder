@@ -154,7 +154,7 @@ private fun RecorderScreen(isRecording: Boolean, onStart: () -> Unit, onStop: ()
                 shape = RoundedCornerShape(20.dp)
             ) {
                 Column(Modifier.padding(18.dp)) {
-                    SettingRow("Качество", "До 1080p · 30 FPS")
+                    SettingRow("Качество", "Высокое · 30 FPS")
                     SettingRow("Звук", "Только микрофон")
                     SettingRow("Формат", "MP4 · в галерею")
                     SettingRow("FaceCam", "Квадрат · сверху по центру")
