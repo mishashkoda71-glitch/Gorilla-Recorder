@@ -2,6 +2,7 @@ package com.gorilla.recorder
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
@@ -38,6 +39,7 @@ class MainActivity : ComponentActivity() {
         getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
     }
     private val recordingState = mutableStateOf(false)
+    private var waitingForOverlayPermission = false
 
     private val audioPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -61,6 +63,14 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    override fun onResume() {
+        super.onResume()
+        if (waitingForOverlayPermission && Settings.canDrawOverlays(this)) {
+            waitingForOverlayPermission = false
+            capturePermission.launch(projectionManager.createScreenCaptureIntent())
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -75,6 +85,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun beginRecording() {
+        // Lock the capture session to landscape before MediaProjection creates its virtual display.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
@@ -92,6 +104,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (!Settings.canDrawOverlays(this)) {
+            waitingForOverlayPermission = true
             startActivity(Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:$packageName")
