@@ -16,7 +16,6 @@ import android.hardware.display.VirtualDisplay
 import android.view.Gravity
 import android.view.TextureView
 import android.view.View
-import android.view.WindowManager
 import android.os.Handler
 import android.os.HandlerThread
 import android.media.MediaRecorder
@@ -46,6 +45,8 @@ class RecordingService : Service() {
     private var cameraDevice: CameraDevice? = null
     private var cameraSession: CameraCaptureSession? = null
     private var cameraTexture: TextureView? = null
+    private var cameraSurface: android.view.Surface? = null
+    private var captureStarted = false
     private var cameraOverlay: View? = null
     private var overlayAdded = false
 
@@ -164,6 +165,7 @@ class RecordingService : Service() {
             null
         )
         mediaRecorder.start()
+        captureStarted = true
     }
 
     private fun stopCapture() {
@@ -182,11 +184,16 @@ class RecordingService : Service() {
             runCatching { outputDescriptor?.close() }
             outputDescriptor = null
             if (outputUri != null) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Video.Media.IS_PENDING, 0)
+                if (captureStarted) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Video.Media.IS_PENDING, 0)
+                    }
+                    runCatching { contentResolver.update(outputUri!!, values, null, null) }
+                } else {
+                    runCatching { contentResolver.delete(outputUri!!, null, null) }
                 }
-                runCatching { contentResolver.update(outputUri!!, values, null, null) }
             }
+            captureStarted = false
             outputUri = null
             outputFile = null
             closeFaceCamOverlay()
@@ -243,6 +250,7 @@ class RecordingService : Service() {
             } ?: return
             surfaceTexture.setDefaultBufferSize(width, height)
             val surface = android.view.Surface(surfaceTexture)
+            cameraSurface = surface
             cameraManager.openCamera(cameraId, object : CameraDevice.StateCallback() {
                 override fun onOpened(camera: CameraDevice) {
                     cameraDevice = camera
@@ -281,6 +289,8 @@ class RecordingService : Service() {
         runCatching { cameraDevice?.close() }
         cameraDevice = null
         cameraTexture = null
+        runCatching { cameraSurface?.release() }
+        cameraSurface = null
         if (overlayAdded) {
             runCatching {
                 (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(cameraOverlay)
