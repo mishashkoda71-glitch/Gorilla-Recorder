@@ -173,7 +173,7 @@ private fun RecorderScreen(isRecording: Boolean, onStart: () -> Unit, onStop: ()
                     fontWeight = FontWeight.Bold, color = Color.White)
             }
             Spacer(Modifier.height(8.dp))
-            Text("Разреши микрофон, камеру, отображение поверх окон и захват экрана",
+            Text("Для Standoff 2 поверни телефон горизонтально ДО старта. В окне захвата выбери «Весь экран».",
                 color = Color.Gray, fontSize = 10.sp)
         }
     }
