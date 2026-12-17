@@ -7,8 +7,10 @@ Android screen recorder with a square front-camera overlay and microphone-only a
 - Android 8.0+ minimum SDK (API 26).
 - Android MediaProjection screen capture.
 - H.264 video + AAC microphone audio in an MP4 container.
-- Square front-camera preview in a floating overlay, positioned at the top center.
+- Square front-camera preview in a floating overlay, positioned at the top center. The camera image is center-cropped while preserving its aspect ratio (no stretched faces).
 - Android foreground service for capture while the user is in a game.
+- Automatically opens Standoff 2 after capture permission is granted and recording service starts.
+- Requests landscape orientation before creating the screen-capture surface for Standoff 2.
 - Android 10+ saves recordings to **Movies/GorillaRecorder** in the gallery.
 - Capture output is scaled to a maximum 1920-pixel long edge and encoded at 30 FPS.
 
