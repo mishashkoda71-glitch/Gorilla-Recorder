@@ -6,8 +6,19 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.ContentValues
 import android.content.Intent
+import android.graphics.PixelFormat
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureRequest
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.view.Gravity
+import android.view.TextureView
+import android.view.View
+import android.view.WindowManager
+import android.os.Handler
+import android.os.HandlerThread
 import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -30,6 +41,13 @@ class RecordingService : Service() {
     private var outputDescriptor: android.os.ParcelFileDescriptor? = null
     private var isPrepared = false
     private var projectionStopped = false
+    private var cameraThread: HandlerThread? = null
+    private var cameraHandler: Handler? = null
+    private var cameraDevice: CameraDevice? = null
+    private var cameraSession: CameraCaptureSession? = null
+    private var cameraTexture: TextureView? = null
+    private var cameraOverlay: View? = null
+    private var overlayAdded = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -86,6 +104,7 @@ class RecordingService : Service() {
         @Suppress("DEPRECATION")
         (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
 
+        showFaceCamOverlay()
         val scale = minOf(1f, 1920f / maxOf(metrics.widthPixels, metrics.heightPixels).toFloat())
         val width = ((metrics.widthPixels * scale).toInt() / 2) * 2
         val height = ((metrics.heightPixels * scale).toInt() / 2) * 2
@@ -170,6 +189,7 @@ class RecordingService : Service() {
             }
             outputUri = null
             outputFile = null
+            closeFaceCamOverlay()
             val activeProjection = projection
             projection = null
             if (!projectionStopped) {
@@ -177,6 +197,100 @@ class RecordingService : Service() {
                 runCatching { activeProjection?.stop() }
             }
         }
+    }
+
+
+    private fun showFaceCamOverlay() {
+        val windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        val texture = TextureView(this)
+        cameraTexture = texture
+        val size = (148 * resources.displayMetrics.density).toInt()
+        val params = WindowManager.LayoutParams(
+            size,
+            size,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = (48 * resources.displayMetrics.density).toInt()
+        }
+        cameraOverlay = texture
+        windowManager.addView(texture, params)
+        overlayAdded = true
+
+        cameraThread = HandlerThread("GorillaFaceCam").also { it.start() }
+        cameraHandler = Handler(cameraThread!!.looper)
+        texture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(surface: android.graphics.SurfaceTexture, width: Int, height: Int) {
+                openFrontCamera(surface, width, height)
+            }
+            override fun onSurfaceTextureSizeChanged(surface: android.graphics.SurfaceTexture, width: Int, height: Int) = Unit
+            override fun onSurfaceTextureDestroyed(surface: android.graphics.SurfaceTexture): Boolean = true
+            override fun onSurfaceTextureUpdated(surface: android.graphics.SurfaceTexture) = Unit
+        }
+    }
+
+    private fun openFrontCamera(surfaceTexture: android.graphics.SurfaceTexture, width: Int, height: Int) {
+        try {
+            val cameraManager = getSystemService(CAMERA_SERVICE) as CameraManager
+            val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
+                cameraManager.getCameraCharacteristics(id)
+                    .get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) ==
+                    android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT
+            } ?: return
+            surfaceTexture.setDefaultBufferSize(width, height)
+            val surface = android.view.Surface(surfaceTexture)
+            cameraManager.openCamera(cameraId, object : CameraDevice.StateCallback() {
+                override fun onOpened(camera: CameraDevice) {
+                    cameraDevice = camera
+                    val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                        addTarget(surface)
+                        set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
+                    }
+                    camera.createCaptureSession(listOf(surface), object : CameraCaptureSession.StateCallback() {
+                        override fun onConfigured(session: CameraCaptureSession) {
+                            cameraSession = session
+                            runCatching { session.setRepeatingRequest(request.build(), null, cameraHandler) }
+                        }
+                        override fun onConfigureFailed(session: CameraCaptureSession) {
+                            session.close()
+                        }
+                    }, cameraHandler)
+                }
+                override fun onDisconnected(camera: CameraDevice) {
+                    camera.close()
+                    cameraDevice = null
+                }
+                override fun onError(camera: CameraDevice, error: Int) {
+                    camera.close()
+                    cameraDevice = null
+                }
+            }, cameraHandler)
+        } catch (_: Exception) {
+            closeFaceCamOverlay()
+        }
+    }
+
+    private fun closeFaceCamOverlay() {
+        runCatching { cameraSession?.stopRepeating() }
+        runCatching { cameraSession?.close() }
+        cameraSession = null
+        runCatching { cameraDevice?.close() }
+        cameraDevice = null
+        cameraTexture = null
+        if (overlayAdded) {
+            runCatching {
+                (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(cameraOverlay)
+            }
+        }
+        overlayAdded = false
+        cameraOverlay = null
+        cameraThread?.quitSafely()
+        cameraThread = null
+        cameraHandler = null
     }
 
     private fun createNotificationChannel() {
