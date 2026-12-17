@@ -1,7 +1,10 @@
 package com.gorilla.recorder
 
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
@@ -73,6 +76,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val filter = IntentFilter().apply {
+            addAction(RecordingService.ACTION_RECORDING_STARTED)
+            addAction(RecordingService.ACTION_RECORDING_STOPPED)
+            addAction(RecordingService.ACTION_RECORDING_ERROR)
+        }
+        ContextCompat.registerReceiver(
+            this,
+            recordingEventsReceiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        receiverRegistered = true
+
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Purple)) {
                 RecorderScreen(
@@ -135,6 +151,20 @@ class MainActivity : ComponentActivity() {
             action = RecordingService.ACTION_STOP
         })
         recordingState.value = false
+    }
+
+    override fun onDestroy() {
+        if (receiverRegistered) {
+            unregisterReceiver(recordingEventsReceiver)
+            receiverRegistered = false
+        }
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val STANDOFF_PACKAGE = "com.axlebolt.standoff2"
+        private const val GAME_LAUNCH_DELAY_MS = 350L
+        private const val GAME_LAUNCH_CAPTURE_DELAY_MS = 1_800L
     }
 }
 
