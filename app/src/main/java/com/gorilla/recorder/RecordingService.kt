@@ -10,6 +10,7 @@ import android.content.Intent
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.graphics.PixelFormat
+import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
