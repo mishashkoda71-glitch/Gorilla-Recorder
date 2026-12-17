@@ -248,7 +248,17 @@ class RecordingService : Service() {
                     .get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) ==
                     android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT
             } ?: return
-            surfaceTexture.setDefaultBufferSize(width, height)
+            val characteristics = cameraManager.getCameraCharacteristics(cameraId)
+            val configurationMap = characteristics.get(
+                android.hardware.camera2.CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP
+            )
+            val previewSize = configurationMap
+                ?.getOutputSizes(android.graphics.SurfaceTexture::class.java)
+                ?.firstOrNull { it.width <= 1280 && it.height <= 720 }
+                ?: configurationMap?.getOutputSizes(android.graphics.SurfaceTexture::class.java)?.firstOrNull()
+                ?: return
+            surfaceTexture.setDefaultBufferSize(previewSize.width, previewSize.height)
+            cameraTexture?.scaleX = -1f
             val surface = android.view.Surface(surfaceTexture)
             cameraSurface = surface
             cameraManager.openCamera(cameraId, object : CameraDevice.StateCallback() {
