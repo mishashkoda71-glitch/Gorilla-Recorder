@@ -36,6 +36,8 @@ private val Panel = Color(0xFF171720)
 class MainActivity : ComponentActivity() {
     companion object {
         private const val STANDOFF_2_PACKAGE = "com.axlebolt.standoff2"
+        private const val GAME_LAUNCH_DELAY_MS = 350L
+        private const val CAPTURE_START_DELAY_MS = 1_800L
     }
 
     private val projectionManager by lazy {
@@ -43,36 +45,70 @@ class MainActivity : ComponentActivity() {
     }
     private val recordingState = mutableStateOf(false)
     private var waitingForOverlayPermission = false
+    private var receiverRegistered = false
+
+    private val recordingEventsReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                RecordingService.ACTION_RECORDING_STARTED -> recordingState.value = true
+                RecordingService.ACTION_RECORDING_STOPPED,
+                RecordingService.ACTION_RECORDING_ERROR -> recordingState.value = false
+            }
+        }
+    }
 
     private val audioPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) continuePermissionFlow()
+            else Toast.makeText(this, "Нужен доступ к микрофону для записи голоса.", Toast.LENGTH_LONG).show()
         }
+
     private val cameraPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) continuePermissionFlow()
-        }
-    private val capturePermission =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode == RESULT_OK && result.data != null) {
-                val serviceIntent = Intent(this, RecordingService::class.java).apply {
-                    action = RecordingService.ACTION_START
-                    putExtra(RecordingService.EXTRA_RESULT_CODE, result.resultCode)
-                    putExtra(RecordingService.EXTRA_RESULT_DATA, result.data)
-                }
-                ContextCompat.startForegroundService(this, serviceIntent)
-                recordingState.value = true
-                launchStandoff2()
-            }
+            else Toast.makeText(this, "Нужен доступ к камере для FaceCam.", Toast.LENGTH_LONG).show()
         }
 
-    override fun onResume() {
-        super.onResume()
-        if (waitingForOverlayPermission && Settings.canDrawOverlays(this)) {
-            waitingForOverlayPermission = false
-            capturePermission.launch(projectionManager.createScreenCaptureIntent())
+    private val capturePermission =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode != RESULT_OK || result.data == null) {
+                recordingState.value = false
+                return@registerForActivityResult
+            }
+
+            val gameIntent = packageManager.getLaunchIntentForPackage(STANDOFF_2_PACKAGE)
+            val serviceIntent = Intent(this, RecordingService::class.java).apply {
+                action = RecordingService.ACTION_START
+                putExtra(RecordingService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(RecordingService.EXTRA_RESULT_DATA, result.data)
+                putExtra(
+                    RecordingService.EXTRA_START_DELAY_MS,
+                    if (gameIntent != null) CAPTURE_START_DELAY_MS else 0L
+                )
+            }
+
+            try {
+                ContextCompat.startForegroundService(this, serviceIntent)
+                if (gameIntent != null) {
+                    window.decorView.postDelayed({
+                        if (!isFinishing && !isDestroyed) {
+                            runCatching { startActivity(gameIntent) }.onFailure {
+                                Toast.makeText(this, "Не удалось открыть Standoff 2. Запись продолжится.", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }, GAME_LAUNCH_DELAY_MS)
+                } else {
+                    Toast.makeText(
+                        this,
+                        "Standoff 2 не найден. Запись будет запущена без автоперехода в игру.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } catch (_: Exception) {
+                recordingState.value = false
+                Toast.makeText(this, "Не удалось запустить службу записи.", Toast.LENGTH_LONG).show()
+            }
         }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,8 +137,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun beginRecording() {
-        // Lock the capture session to landscape before MediaProjection creates its virtual display.
+        // Keep the display in landscape so the encoder starts with Standoff 2's orientation.
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
@@ -121,28 +158,26 @@ class MainActivity : ComponentActivity() {
         }
         if (!Settings.canDrawOverlays(this)) {
             waitingForOverlayPermission = true
-            startActivity(Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:$packageName")
-            ))
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+            )
             return
         }
         capturePermission.launch(projectionManager.createScreenCaptureIntent())
     }
 
-    private fun launchStandoff2() {
-        val gameIntent = packageManager.getLaunchIntentForPackage(STANDOFF_2_PACKAGE)
-        if (gameIntent == null) {
-            Toast.makeText(
-                this,
-                "Standoff 2 не найден. Установи игру, чтобы запускать её автоматически.",
-                Toast.LENGTH_LONG
-            ).show()
-            return
-        }
-        gameIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { startActivity(gameIntent) }.onFailure {
-            Toast.makeText(this, "Не удалось открыть Standoff 2", Toast.LENGTH_LONG).show()
+    override fun onResume() {
+        super.onResume()
+        if (waitingForOverlayPermission) {
+            waitingForOverlayPermission = false
+            if (Settings.canDrawOverlays(this)) {
+                capturePermission.launch(projectionManager.createScreenCaptureIntent())
+            } else {
+                Toast.makeText(this, "Разреши отображение FaceCam поверх других приложений.", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -159,12 +194,6 @@ class MainActivity : ComponentActivity() {
             receiverRegistered = false
         }
         super.onDestroy()
-    }
-
-    companion object {
-        private const val STANDOFF_PACKAGE = "com.axlebolt.standoff2"
-        private const val GAME_LAUNCH_DELAY_MS = 350L
-        private const val GAME_LAUNCH_CAPTURE_DELAY_MS = 1_800L
     }
 }
 
