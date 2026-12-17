@@ -21,7 +21,7 @@ The app requests:
 3. Display-over-other-apps access for the floating FaceCam.
 4. Android screen-capture consent.
 
-For landscape games such as Standoff 2, rotate the phone to landscape **before** tapping Start so the recorder creates the capture surface in the correct orientation. On Android 14 and newer, choose **Entire screen** in the system capture picker so the floating FaceCam overlay is included in the recording. If the user selects only one app window, Android may exclude the floating camera window.
+The recorder requests landscape when Start is tapped. If Standoff 2 is installed, it opens automatically after the screen-capture prompt; the service waits briefly before creating the encoder so the game can settle in landscape. On Android 14 and newer, choose **Entire screen** in the system capture picker so the floating FaceCam overlay can appear in the recording. If the user selects only one app window, Android may exclude the floating camera window.
 
 ## Build
 Open the repository in Android Studio and sync Gradle. Run the `app` configuration or build with `assembleDebug`.
