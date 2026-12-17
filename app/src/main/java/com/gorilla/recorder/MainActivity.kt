@@ -4,10 +4,10 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
-import android.os.Build
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -32,36 +32,16 @@ class MainActivity : ComponentActivity() {
     private val projectionManager by lazy {
         getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
     }
+    private val recordingState = mutableStateOf(false)
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Purple)) {
-                RecorderScreen(
-                    onStart = { launchCapturePermission() },
-                    onStop = { stopRecording() }
-                )
-            }
-        }
-    }
-
-    private fun launchCapturePermission() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
-        } else {
-            capturePermission.launch(projectionManager.createScreenCaptureIntent())
-        }
-    }
-
-    private val requestAudioPermission =
+    private val audioPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) {
-                capturePermission.launch(projectionManager.createScreenCaptureIntent())
-            }
+            if (granted) continuePermissionFlow()
         }
-
+    private val cameraPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) continuePermissionFlow()
+        }
     private val capturePermission =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == RESULT_OK && result.data != null) {
@@ -71,21 +51,60 @@ class MainActivity : ComponentActivity() {
                     putExtra(RecordingService.EXTRA_RESULT_DATA, result.data)
                 }
                 ContextCompat.startForegroundService(this, serviceIntent)
+                recordingState.value = true
             }
         }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(primary = Purple)) {
+                RecorderScreen(
+                    isRecording = recordingState.value,
+                    onStart = { beginRecording() },
+                    onStop = { stopRecording() }
+                )
+            }
+        }
+    }
+
+    private fun beginRecording() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            audioPermission.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        continuePermissionFlow()
+    }
+
+    private fun continuePermissionFlow() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            cameraPermission.launch(Manifest.permission.CAMERA)
+            return
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            startActivity(Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            ))
+            return
+        }
+        capturePermission.launch(projectionManager.createScreenCaptureIntent())
+    }
 
     private fun stopRecording() {
         startService(Intent(this, RecordingService::class.java).apply {
             action = RecordingService.ACTION_STOP
         })
+        recordingState.value = false
     }
 }
 
 @Composable
-private fun RecorderScreen(onStart: () -> Unit, onStop: () -> Unit) {
-    var isRecording by remember { mutableStateOf(false) }
-    var faceCamEnabled by remember { mutableStateOf(true) }
-
+private fun RecorderScreen(isRecording: Boolean, onStart: () -> Unit, onStop: () -> Unit) {
     Surface(Modifier.fillMaxSize(), color = Background) {
         Column(
             modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 28.dp),
@@ -93,9 +112,8 @@ private fun RecorderScreen(onStart: () -> Unit, onStop: () -> Unit) {
         ) {
             Text("GORILLA RECORDER", color = Color.White, fontSize = 23.sp,
                 fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
-            Text("SCREEN RECORDER", color = Purple, fontSize = 11.sp, letterSpacing = 2.sp)
+            Text("SCREEN + FACECAM", color = Purple, fontSize = 11.sp, letterSpacing = 2.sp)
             Spacer(Modifier.height(28.dp))
-
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = Panel),
@@ -129,7 +147,6 @@ private fun RecorderScreen(onStart: () -> Unit, onStop: () -> Unit) {
                     }
                 }
             }
-
             Spacer(Modifier.height(20.dp))
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -137,29 +154,15 @@ private fun RecorderScreen(onStart: () -> Unit, onStop: () -> Unit) {
                 shape = RoundedCornerShape(20.dp)
             ) {
                 Column(Modifier.padding(18.dp)) {
-                    SettingRow("Качество", "1080p · до 60 FPS")
+                    SettingRow("Качество", "До 1080p · 30 FPS")
                     SettingRow("Звук", "Только микрофон")
-                    SettingRow("Формат", "MP4")
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column {
-                            Text("FaceCam", color = Color.White)
-                            Text("Подключение камеры — следующий этап",
-                                color = Color.Gray, fontSize = 10.sp)
-                        }
-                        Switch(checked = faceCamEnabled, onCheckedChange = { faceCamEnabled = it })
-                    }
+                    SettingRow("Формат", "MP4 · в галерею")
+                    SettingRow("FaceCam", "Квадрат · сверху по центру")
                 }
             }
             Spacer(Modifier.weight(1f))
             Button(
-                onClick = {
-                    if (isRecording) onStop() else onStart()
-                    isRecording = !isRecording
-                },
+                onClick = { if (isRecording) onStop() else onStart() },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (isRecording) Color(0xFFB91C1C) else Purple
@@ -170,7 +173,7 @@ private fun RecorderScreen(onStart: () -> Unit, onStop: () -> Unit) {
                     fontWeight = FontWeight.Bold, color = Color.White)
             }
             Spacer(Modifier.height(8.dp))
-            Text("Перед записью Android запросит разрешение на захват экрана",
+            Text("Разреши микрофон, камеру, отображение поверх окон и захват экрана",
                 color = Color.Gray, fontSize = 10.sp)
         }
     }
