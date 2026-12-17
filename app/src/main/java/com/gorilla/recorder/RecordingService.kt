@@ -187,6 +187,7 @@ class RecordingService : Service() {
         (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
 
         runCatching { showFaceCamOverlay() }
+            .onFailure { sendStatusBroadcast(ACTION_FACECAM_ERROR) }
 
         val scale = minOf(
             1f,
